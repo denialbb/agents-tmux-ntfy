@@ -130,23 +130,23 @@ if [ "$STATE" = "needs-input" ]; then
                 CWD=$(tmux display-message -p -t "$PANE_ID" '#{pane_current_path}' 2>/dev/null || echo "")
             fi
             if [ -n "$CWD" ]; then
-                MESSAGE="'$SESSION_NAME'::$CWD."
+                MESSAGE="$SESSION_NAME::$CWD."
             else
-                MESSAGE="'$SESSION_NAME'."
+                MESSAGE="$SESSION_NAME."
             fi
         fi
 
         # Append tool / command details if available
         if [ -n "$TOOL_NAME" ]; then
             MESSAGE="${MESSAGE}
-${TOOL_NAME}"
+${TOOL_NAME}$ "
             if [ -n "$TOOL_CMD" ]; then
                 # Trim command if it's too long
                 if [ ${#TOOL_CMD} -gt 150 ]; then
                     TOOL_CMD="${TOOL_CMD:0:147}..."
                 fi
                 MESSAGE="${MESSAGE}
-: ${TOOL_CMD}"
+${TOOL_CMD}"
             fi
         fi
 
@@ -154,6 +154,101 @@ ${TOOL_NAME}"
             -H "Title: $TITLE" \
             -H "Priority: high" \
             -H "Tags: $AGENT,ai" \
+            -d "$MESSAGE" \
+            "$NTFY_URL/$TOPIC" >/dev/null 2>&1
+    ) &
+fi
+
+# 3. Record starting commit on running state
+if [ "$STATE" = "running" ]; then
+    PANE_ID=""
+    CWD=""
+    if command -v tmux >/dev/null 2>&1 && [ -n "${TMUX:-}" ]; then
+        PANE_ID=$(resolve_pane "$AGENT")
+        if [ -n "$PANE_ID" ]; then
+            CWD=$(tmux display-message -p -t "$PANE_ID" '#{pane_current_path}' 2>/dev/null || echo "")
+        fi
+    fi
+    if [ -z "$CWD" ]; then
+        CWD="$PWD"
+    fi
+    
+    COMMIT_FILE="/tmp/agent-notify-${AGENT}-${PANE_ID:-default}-start-commit"
+    if [ ! -f "$COMMIT_FILE" ]; then
+        if [ -n "$CWD" ] && [ -d "$CWD" ] && git -C "$CWD" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+            START_COMMIT=$(git -C "$CWD" rev-parse HEAD 2>/dev/null || echo "")
+            if [ -n "$START_COMMIT" ]; then
+                echo "$START_COMMIT" > "$COMMIT_FILE"
+            fi
+        fi
+    fi
+fi
+
+# 4. Clean up starting commit on off state
+if [ "$STATE" = "off" ]; then
+    PANE_ID=""
+    if command -v tmux >/dev/null 2>&1 && [ -n "${TMUX:-}" ]; then
+        PANE_ID=$(resolve_pane "$AGENT")
+    fi
+    rm -f "/tmp/agent-notify-${AGENT}-${PANE_ID:-default}-start-commit"
+fi
+
+# 5. Send ntfy.sh notification if state is done
+if [ "$STATE" = "done" ]; then
+    (
+        CWD=""
+        PANE_ID=""
+        if command -v tmux >/dev/null 2>&1 && [ -n "${TMUX:-}" ]; then
+            PANE_ID=$(resolve_pane "$AGENT")
+            if [ -n "$PANE_ID" ]; then
+                CWD=$(tmux display-message -p -t "$PANE_ID" '#{pane_current_path}' 2>/dev/null || echo "")
+            fi
+        fi
+        if [ -z "$CWD" ]; then
+            CWD="$PWD"
+        fi
+
+        # Find starting commit
+        START_COMMIT=""
+        COMMIT_FILE="/tmp/agent-notify-${AGENT}-${PANE_ID:-default}-start-commit"
+        if [ -f "$COMMIT_FILE" ]; then
+            START_COMMIT=$(cat "$COMMIT_FILE" 2>/dev/null || echo "")
+            rm -f "$COMMIT_FILE"
+        fi
+
+        COMMITS=""
+        if [ -n "$CWD" ] && [ -d "$CWD" ] && git -C "$CWD" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+            CURRENT_COMMIT=$(git -C "$CWD" rev-parse HEAD 2>/dev/null || echo "")
+            if [ -n "$START_COMMIT" ] && [ -n "$CURRENT_COMMIT" ] && [ "$START_COMMIT" != "$CURRENT_COMMIT" ]; then
+                if git -C "$CWD" merge-base --is-ancestor "$START_COMMIT" "$CURRENT_COMMIT" >/dev/null 2>&1; then
+                    COMMITS=$(git -C "$CWD" log --oneline "${START_COMMIT}..${CURRENT_COMMIT}" 2>/dev/null || echo "")
+                fi
+            fi
+        fi
+
+        TITLE="$AGENT is done working"
+        MESSAGE="Agent '$AGENT' has finished working."
+
+        if command -v tmux >/dev/null 2>&1 && [ -n "${TMUX:-}" ]; then
+            SESSION_NAME=$(tmux display-message -p '#S' 2>/dev/null || echo "unknown")
+            if [ -n "$CWD" ]; then
+                MESSAGE="Agent '$AGENT' is done in $SESSION_NAME::$CWD."
+            else
+                MESSAGE="Agent '$AGENT' is done in $SESSION_NAME."
+            fi
+        fi
+
+        if [ -n "$COMMITS" ]; then
+            MESSAGE="${MESSAGE}
+
+Commits:
+${COMMITS}"
+        fi
+
+        curl -s \
+            -H "Title: $TITLE" \
+            -H "Priority: default" \
+            -H "Tags: $AGENT,done,ai" \
             -d "$MESSAGE" \
             "$NTFY_URL/$TOPIC" >/dev/null 2>&1
     ) &
