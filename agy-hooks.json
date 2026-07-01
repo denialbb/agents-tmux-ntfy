@@ -8,7 +8,7 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "ask_permission",
+        "matcher": ".*",
         "hooks": [
           {
             "type": "command",
@@ -19,7 +19,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "ask_permission",
+        "matcher": ".*",
         "hooks": [
           {
             "type": "command",

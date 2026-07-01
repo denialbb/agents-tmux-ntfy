@@ -45,6 +45,25 @@ if [ -z "$TOOL_NAME" ] && [ ! -t 0 ]; then
     # Read stdin non-blocking using Python
     PARSED=$(python3 -c '
 import sys, json
+
+def format_questions(args):
+    if not isinstance(args, dict):
+        return None
+    q_list = args.get("questions")
+    if not q_list or not isinstance(q_list, list):
+        return None
+    parts = []
+    for q in q_list:
+        if not isinstance(q, dict):
+            continue
+        q_text = q.get("question")
+        options = q.get("options") or []
+        if q_text:
+            parts.append(q_text)
+        for opt in options:
+            parts.append(f"- {opt}")
+    return "\n".join(parts) if parts else None
+
 try:
     content = sys.stdin.read().strip()
     if content:
@@ -52,7 +71,10 @@ try:
         if "tool_name" in data:
             tool = data["tool_name"]
             tool_input = data.get("tool_input", {})
-            if isinstance(tool_input, dict):
+            q_formatted = format_questions(tool_input) if isinstance(tool_input, dict) else None
+            if q_formatted:
+                cmd = q_formatted
+            elif isinstance(tool_input, dict):
                 cmd = tool_input.get("command") or tool_input.get("path") or tool_input.get("CommandLine") or json.dumps(tool_input)
             else:
                 cmd = str(tool_input)
@@ -60,7 +82,11 @@ try:
         elif "toolCall" in data:
             tool = data["toolCall"].get("name")
             args = data["toolCall"].get("args", {})
-            cmd = args.get("CommandLine") or args.get("Target") or args.get("path") or json.dumps(args)
+            q_formatted = format_questions(args)
+            if q_formatted:
+                cmd = q_formatted
+            else:
+                cmd = args.get("CommandLine") or args.get("Target") or args.get("path") or json.dumps(args)
             print(f"{tool}|{cmd}")
 except Exception:
     pass
@@ -120,7 +146,7 @@ if [ "$STATE" = "needs-input" ]; then
 
         # Send the notification
         TITLE="$AGENT asks for attention:"
-        MESSAGE="'$AGENT' asks for attention:"
+        MESSAGE="$AGENT asks for attention:"
         
         if command -v tmux >/dev/null 2>&1 && [ -n "${TMUX:-}" ]; then
             SESSION_NAME=$(tmux display-message -p '#S' 2>/dev/null || echo "unknown")
@@ -130,16 +156,17 @@ if [ "$STATE" = "needs-input" ]; then
                 CWD=$(tmux display-message -p -t "$PANE_ID" '#{pane_current_path}' 2>/dev/null || echo "")
             fi
             if [ -n "$CWD" ]; then
-                MESSAGE="$SESSION_NAME::$CWD."
+                CWD="${CWD/#$HOME/\~}"
+                MESSAGE="[$SESSION_NAME] $CWD"
             else
-                MESSAGE="$SESSION_NAME."
+                MESSAGE="[$SESSION_NAME]"
             fi
         fi
 
         # Append tool / command details if available
         if [ -n "$TOOL_NAME" ]; then
             MESSAGE="${MESSAGE}
-${TOOL_NAME}$ "
+<${TOOL_NAME}>"
             if [ -n "$TOOL_CMD" ]; then
                 # Trim command if it's too long
                 if [ ${#TOOL_CMD} -gt 150 ]; then
@@ -226,15 +253,18 @@ if [ "$STATE" = "done" ]; then
             fi
         fi
 
+        CWD="${CWD/#$HOME/\~}"
+
         TITLE="$AGENT is done working"
-        MESSAGE="Agent '$AGENT' has finished working."
+        MESSAGE="$AGENT has finished working."
 
         if command -v tmux >/dev/null 2>&1 && [ -n "${TMUX:-}" ]; then
             SESSION_NAME=$(tmux display-message -p '#S' 2>/dev/null || echo "unknown")
             if [ -n "$CWD" ]; then
-                MESSAGE="Agent '$AGENT' is done in $SESSION_NAME::$CWD."
+                MESSAGE="[$SESSION_NAME] $AGENT is done
+$CWD"
             else
-                MESSAGE="Agent '$AGENT' is done in $SESSION_NAME."
+                MESSAGE="[$SESSION_NAME] $AGENT is done"
             fi
         fi
 
