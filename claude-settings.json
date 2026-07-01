@@ -1,0 +1,50 @@
+{
+  "model": "sonnet",
+  "theme": "auto",
+  "editorMode": "normal",
+  "preferredNotifChannel": "ghostty",
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/home/denial/.local/bin/agent-notify.sh claude off"
+          }
+        ]
+      },
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/home/denial/.local/bin/agent-notify.sh claude running"
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/home/denial/.local/bin/agent-notify.sh claude needs-input"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/home/denial/.local/bin/agent-notify.sh claude done"
+          }
+        ]
+      }
+    ]
+  }
+}

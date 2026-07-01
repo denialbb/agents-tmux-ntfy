@@ -1,0 +1,38 @@
+{
+  "tmux-agent-indicator": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "/home/denial/.local/bin/agent-notify.sh agy running"
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/home/denial/.local/bin/agent-notify.sh agy needs-input"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/home/denial/.local/bin/agent-notify.sh agy running"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "/home/denial/.local/bin/agent-notify.sh agy done"
+      }
+    ]
+  }
+}
